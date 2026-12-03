@@ -1,0 +1,64 @@
+name: Render Quran Video
+
+on:
+  repository_dispatch:
+    types: [render-video]
+  workflow_dispatch:
+    inputs:
+      ayah_number:
+        description: "Ayah number 1-6236 (test render)"
+        required: false
+        default: "262"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg and Arabic fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-amiri fonts-noto-core
+
+      - name: Test render inputs (manual run)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          AYAH="${{ inputs.ayah_number }}"
+          DATA=$(curl -s "https://api.alquran.cloud/v1/ayah/${AYAH}/editions/quran-uthmani,ar.alafasy")
+          echo "$DATA" > /tmp/ayah.json
+          python3 - <<'EOF'
+          import json
+          d = json.load(open('/tmp/ayah.json'))['data']
+          text = d[0]['text']
+          ref = d[0]['surah']['name'] + ' - الآية ' + str(d[0]['numberInSurah'])
+          payload = {
+            'text': text,
+            'audio': d[1]['audio'],
+            'ref': ref,
+            'video_url': '',
+            'title': ref + ' | قرآن كريم',
+            'description': text + '\n\n' + ref + '\n#قرآن #quran',
+          }
+          json.dump(payload, open('/tmp/payload.json', 'w'), ensure_ascii=False)
+          EOF
+
+      - name: Dispatch render inputs (from n8n)
+        if: github.event_name == 'repository_dispatch'
+        run: |
+          python3 -c "import json,os; e=json.load(open(os.environ['GITHUB_EVENT_PATH'])); json.dump(e['client_payload'], open('/tmp/payload.json','w'), ensure_ascii=False)"
+
+      - name: Render and upload
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+        run: python3 render.py /tmp/payload.json
+
+      - name: Keep the video as artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: quran-video
+          path: out.mp4
+          if-no-files-found: ignore
