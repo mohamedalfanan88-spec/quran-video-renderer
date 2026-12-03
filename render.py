@@ -55,12 +55,15 @@ def build_ass(text, duration, path, ref=""):
     chunks, cur = [], []
     for w in words:
         cur.append(w)
-        if len(cur) >= 5:
+        if len(cur) >= 3:
             chunks.append(" ".join(cur))
             cur = []
     if cur:
         chunks.append(" ".join(cur))
-    per = duration / max(len(chunks), 1)
+    # phrase-by-phrase sync: each chunk shows for a share of the audio
+    # duration proportional to its length, so text follows the recitation
+    weights = [max(len(c), 1) for c in chunks]
+    total_w = sum(weights) or 1
     header = (
         "[Script Info]\nScriptType: v4.00+\n"
         f"PlayResX: {W}\nPlayResY: {H}\nWrapStyle: 0\nScaledBorderAndShadow: yes\n\n"
@@ -78,11 +81,14 @@ def build_ass(text, duration, path, ref=""):
         "Effect, Text\n"
     )
     lines = []
+    t = 0.0
     for i, chunk in enumerate(chunks):
+        d = duration * weights[i] / total_w
         lines.append(
-            f"Dialogue: 0,{ass_time(i * per)},{ass_time((i + 1) * per)},"
+            f"Dialogue: 0,{ass_time(t)},{ass_time(t + d)},"
             f"Ayah,,0,0,0,,{chunk}"
         )
+        t += d
     if ref:
         lines.append(
             f"Dialogue: 0,{ass_time(0)},{ass_time(duration)},Ref,,0,0,0,,{ref}"
