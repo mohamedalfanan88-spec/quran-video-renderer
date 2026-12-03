@@ -25,23 +25,8 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           AYAH="${{ inputs.ayah_number }}"
-          DATA=$(curl -s "https://api.alquran.cloud/v1/ayah/${AYAH}/editions/quran-uthmani,ar.alafasy")
-          echo "$DATA" > /tmp/ayah.json
-          python3 - <<'EOF'
-          import json
-          d = json.load(open('/tmp/ayah.json'))['data']
-          text = d[0]['text']
-          ref = d[0]['surah']['name'] + ' - الآية ' + str(d[0]['numberInSurah'])
-          payload = {
-            'text': text,
-            'audio': d[1]['audio'],
-            'ref': ref,
-            'video_url': '',
-            'title': ref + ' | قرآن كريم',
-            'description': text + '\n\n' + ref + '\n#قرآن #quran',
-          }
-          json.dump(payload, open('/tmp/payload.json', 'w'), ensure_ascii=False)
-          EOF
+          curl -s "https://api.alquran.cloud/v1/ayah/${AYAH}/editions/quran-uthmani,ar.alafasy" > /tmp/ayah.json
+          python3 -c "import json; d=json.load(open('/tmp/ayah.json'))['data']; t=d[0]['text']; ref=d[0]['surah']['name']+' - \u0627\u0644\u0622\u064a\u0629 '+str(d[0]['numberInSurah']); json.dump({'text':t,'audio':d[1]['audio'],'ref':ref,'video_url':'','title':ref+' | \u0642\u0631\u0622\u0646 \u0643\u0631\u064a\u0645','description':t+'\n\n'+ref+'\n#\u0642\u0631\u0622\u0646 #quran'}, open('/tmp/payload.json','w'), ensure_ascii=False)"
 
       - name: Dispatch render inputs (from n8n)
         if: github.event_name == 'repository_dispatch'
