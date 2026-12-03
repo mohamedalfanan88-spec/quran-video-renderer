@@ -69,9 +69,9 @@ def build_ass(text, duration, path, ref=""):
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Ayah,{FONT},92,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,"
-        "0,0,0,0,100,100,1,0,3,6,0,5,70,70,60,-1\n"
-        f"Style: Ref,{FONT},44,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+        f"Style: Ayah,{FONT},120,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+        "0,0,0,0,100,100,1,0,1,4,2,5,70,70,60,-1\n"
+        f"Style: Ref,{FONT},48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
         "0,0,0,0,100,100,1,0,1,3,1,2,40,40,70,-1\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, "
@@ -95,20 +95,45 @@ def render(payload):
     download(payload["audio"], "audio.mp3")
     duration = ffprobe_duration("audio.mp3") + 1.5
     build_ass(payload["text"], duration, "subs.ass", payload.get("ref", ""))
-    video_url = (payload.get("video_url") or "").strip()
-    if video_url:
-        download(video_url, "bg.mp4")
-        run([
-            "ffmpeg", "-y", "-stream_loop", "-1", "-i", "bg.mp4", "-i", "audio.mp3",
-            "-filter_complex",
-            f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
-            f"crop={W}:{H},setsar=1,"
-            "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.30:t=fill,"
-            "ass=subs.ass[v]",
-            "-map", "[v]", "-map", "1:a", "-t", f"{duration:.2f}",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "out.mp4",
-        ])
+    # video_url may be a comma-separated list of clips; they are chained
+    # (never looped) to cover the audio duration. If the chain is still
+    # short, the last clip is slowed down to fill the remaining time.
+    video_urls = [u.strip() for u in (payload.get("video_url") or "").split(",")
+                  if u.strip()]
+    if video_urls:
+        paths = []
+        for i, u in enumerate(video_urls):
+            p = f"bg{i}.mp4"
+            download(u, p)
+            paths.append(p)
+        durs = [ffprobe_duration(p) for p in paths]
+        n = len(paths)
+        parts = []
+        labels = []
+        total = sum(durs)
+        for i in range(n):
+            extra = ""
+            if i == n - 1 and total < duration:
+                factor = (duration - sum(durs[:n - 1])) / max(durs[i], 0.1)
+                extra = f"setpts={factor:.3f}*PTS,"
+            parts.append(
+                f"[{i}:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
+                f"crop={W}:{H},setsar=1,fps=30,{extra}format=yuv420p[v{i}]")
+            labels.append(f"[v{i}]")
+        parts.append("".join(labels) + f"concat=n={n}:v=1:a=0[cat]")
+        parts.append(
+            "[cat]drawbox=x=0:y=0:w=iw:h=ih:color=black@0.25:t=fill,"
+            "ass=subs.ass[v]")
+        cmd = ["ffmpeg", "-y"]
+        for p in paths:
+            cmd += ["-i", p]
+        cmd += ["-i", "audio.mp3",
+                "-filter_complex", ";".join(parts),
+                "-map", "[v]", "-map", f"{n}:a", "-t", f"{duration:.2f}",
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+                "out.mp4"]
+        run(cmd)
     else:
         run([
             "ffmpeg", "-y",
