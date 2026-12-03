@@ -43,8 +43,15 @@ def ass_time(seconds):
     return f"{h}:{m:02d}:{s:05.2f}"
 
 
-def build_ass(text, duration, path):
-    words = text.split()
+def build_ass(text, duration, path, ref=""):
+    # keep Quran pause marks attached to the preceding word
+    raw = text.split()
+    words = []
+    for w in raw:
+        if words and all(not c.isalpha() for c in w):
+            words[-1] += " " + w
+        else:
+            words.append(w)
     chunks, cur = [], []
     for w in words:
         cur.append(w)
@@ -62,8 +69,10 @@ def build_ass(text, duration, path):
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Ayah,{FONT},64,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
-        "0,0,0,0,100,100,1,0,1,4,1,2,60,60,420,178\n\n"
+        f"Style: Ayah,{FONT},92,&H00FFFFFF,&H000000FF,&H00000000,&H78000000,"
+        "0,0,0,0,100,100,1,0,3,6,0,5,70,70,60,178\n"
+        f"Style: Ref,{FONT},44,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,"
+        "0,0,0,0,100,100,1,0,1,3,1,2,40,40,70,178\n\n"
         "[Events]\n"
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, "
         "Effect, Text\n"
@@ -74,6 +83,10 @@ def build_ass(text, duration, path):
             f"Dialogue: 0,{ass_time(i * per)},{ass_time((i + 1) * per)},"
             f"Ayah,,0,0,0,,{chunk}"
         )
+    if ref:
+        lines.append(
+            f"Dialogue: 0,{ass_time(0)},{ass_time(duration)},Ref,,0,0,0,,{ref}"
+        )
     with open(path, "w", encoding="utf-8") as f:
         f.write(header + "\n".join(lines) + "\n")
 
@@ -81,7 +94,7 @@ def build_ass(text, duration, path):
 def render(payload):
     download(payload["audio"], "audio.mp3")
     duration = ffprobe_duration("audio.mp3") + 1.5
-    build_ass(payload["text"], duration, "subs.ass")
+    build_ass(payload["text"], duration, "subs.ass", payload.get("ref", ""))
     video_url = (payload.get("video_url") or "").strip()
     if video_url:
         download(video_url, "bg.mp4")
@@ -89,7 +102,9 @@ def render(payload):
             "ffmpeg", "-y", "-stream_loop", "-1", "-i", "bg.mp4", "-i", "audio.mp3",
             "-filter_complex",
             f"[0:v]scale={W}:{H}:force_original_aspect_ratio=increase,"
-            f"crop={W}:{H},setsar=1,ass=subs.ass[v]",
+            f"crop={W}:{H},setsar=1,"
+            "drawbox=x=0:y=0:w=iw:h=ih:color=black@0.30:t=fill,"
+            "ass=subs.ass[v]",
             "-map", "[v]", "-map", "1:a", "-t", f"{duration:.2f}",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
             "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "out.mp4",
