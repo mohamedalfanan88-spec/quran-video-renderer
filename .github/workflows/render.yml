@@ -10,6 +10,9 @@ on:
         required: false
         default: "262"
 
+permissions:
+  contents: write
+
 jobs:
   render:
     runs-on: ubuntu-latest
@@ -39,6 +42,7 @@ jobs:
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
         run: python3 render.py /tmp/payload.json
+        continue-on-error: true
 
       - name: Keep the video as artifact
         if: always()
@@ -47,3 +51,15 @@ jobs:
           name: quran-video
           path: out.mp4
           if-no-files-found: ignore
+
+      - name: Publish video as release
+        if: always() && hashFiles('out.mp4') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v${{ github.run_id }}" out.mp4 --title "video ${{ github.run_id }}" --notes "rendered video"
+
+      - name: Send draft to TikTok via n8n
+        if: always() && hashFiles('out.mp4') != ''
+        run: |
+          curl -s -X POST "https://mohamedalfanan.app.n8n.cloud/webhook/tt-c1ca8d1af2a8c1a473522814" -H "Content-Type: application/json" -d "{\"video_url\":\"https://github.com/${{ github.repository }}/releases/download/v${{ github.run_id }}/out.mp4\"}"
