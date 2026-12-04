@@ -23,6 +23,9 @@ TAGS = "#قرآن #quran #قرآن_كريم #quranrecitation #آيات #تلاو
 slot = os.environ["SLOT"]
 d = json.load(open("/tmp/ayah.json"))["data"]
 text = d[0]["text"]
+# Al-Quran Cloud prepends the basmala to ayah 1 of most surahs, but the ayah audio does not contain it.
+if d[0]["numberInSurah"] == 1 and d[0]["surah"]["number"] != 1 and text.startswith("\u0628\u0650\u0633\u0652\u0645\u0650"):
+    text = text.split(" ", 4)[4]
 ref = d[0]["surah"]["name"] + " - الآية " + str(d[0]["numberInSurah"])
 random.seed(slot)
 clips = random.sample(CLIPS, 3)
