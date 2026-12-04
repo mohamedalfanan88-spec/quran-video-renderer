@@ -2,6 +2,11 @@ name: Build Video Buffer
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Comma separated slots to re-render (empty = all)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -43,14 +48,24 @@ jobs:
           - {ref: "111:1", slot: "2026-12-18-am"}
           - {ref: "112:4", slot: "2026-12-18-pm"}
     steps:
+      - name: Gate
+        env:
+          ONLY: ${{ inputs.only }}
+          SLOT: ${{ matrix.slot }}
+        run: |
+          if [ -n "$ONLY" ] && ! echo ",$ONLY," | grep -q ",$SLOT,"; then echo "SKIP=true" >> $GITHUB_ENV; fi
+
       - uses: actions/checkout@v4
+        if: env.SKIP != 'true'
 
       - name: Install ffmpeg and Arabic fonts
+        if: env.SKIP != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-hosny-amiri fonts-noto-core
 
       - name: Fetch ayah and build payload
+        if: env.SKIP != 'true'
         env:
           REF: ${{ matrix.ref }}
           SLOT: ${{ matrix.slot }}
@@ -59,12 +74,14 @@ jobs:
           python3 scripts/build_payload.py
 
       - name: Render
+        if: env.SKIP != 'true'
         run: python3 render.py /tmp/payload.json
 
       - name: Publish release
+        if: env.SKIP != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           SLOT: ${{ matrix.slot }}
           REF: ${{ matrix.ref }}
         run: |
-          gh release create "buffer-${SLOT}" out.mp4 meta.txt --title "Quran ${REF} (${SLOT})" --notes "buffer video for ${SLOT}"
+          gh release upload "buffer-${SLOT}" out.mp4 meta.txt --clobber || gh release create "buffer-${SLOT}" out.mp4 meta.txt --title "Quran ${REF} (${SLOT})" --notes "buffer video for ${SLOT}"
