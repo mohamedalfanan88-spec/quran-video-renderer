@@ -1,0 +1,70 @@
+name: Build Video Buffer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - {ref: "112:1", slot: "2026-12-05-am"}
+          - {ref: "2:152", slot: "2026-12-05-pm"}
+          - {ref: "113:1", slot: "2026-12-06-am"}
+          - {ref: "13:28", slot: "2026-12-06-pm"}
+          - {ref: "114:1", slot: "2026-12-07-am"}
+          - {ref: "94:5", slot: "2026-12-07-pm"}
+          - {ref: "103:1", slot: "2026-12-08-am"}
+          - {ref: "94:6", slot: "2026-12-08-pm"}
+          - {ref: "108:1", slot: "2026-12-09-am"}
+          - {ref: "39:53", slot: "2026-12-09-pm"}
+          - {ref: "97:1", slot: "2026-12-10-am"}
+          - {ref: "14:7", slot: "2026-12-10-pm"}
+          - {ref: "99:1", slot: "2026-12-11-am"}
+          - {ref: "2:153", slot: "2026-12-11-pm"}
+          - {ref: "110:1", slot: "2026-12-12-am"}
+          - {ref: "93:5", slot: "2026-12-12-pm"}
+          - {ref: "105:1", slot: "2026-12-13-am"}
+          - {ref: "65:3", slot: "2026-12-13-pm"}
+          - {ref: "106:1", slot: "2026-12-14-am"}
+          - {ref: "3:139", slot: "2026-12-14-pm"}
+          - {ref: "109:1", slot: "2026-12-15-am"}
+          - {ref: "2:45", slot: "2026-12-15-pm"}
+          - {ref: "107:1", slot: "2026-12-16-am"}
+          - {ref: "29:69", slot: "2026-12-16-pm"}
+          - {ref: "102:1", slot: "2026-12-17-am"}
+          - {ref: "16:128", slot: "2026-12-17-pm"}
+          - {ref: "111:1", slot: "2026-12-18-am"}
+          - {ref: "112:4", slot: "2026-12-18-pm"}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg and Arabic fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-hosny-amiri fonts-noto-core
+
+      - name: Fetch ayah and build payload
+        env:
+          REF: ${{ matrix.ref }}
+          SLOT: ${{ matrix.slot }}
+        run: |
+          curl -s "https://api.alquran.cloud/v1/ayah/${REF}/editions/quran-uthmani,ar.alafasy" > /tmp/ayah.json
+          python3 scripts/build_payload.py
+
+      - name: Render
+        run: python3 render.py /tmp/payload.json
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLOT: ${{ matrix.slot }}
+          REF: ${{ matrix.ref }}
+        run: |
+          gh release create "buffer-${SLOT}" out.mp4 meta.txt --title "Quran ${REF} (${SLOT})" --notes "buffer video for ${SLOT}"
