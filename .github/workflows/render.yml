@@ -9,6 +9,8 @@ on:
         description: "Ayah number 1-6236 (test render)"
         required: false
         default: "262"
+  schedule:
+    - cron: "0 19 * * *"
 
 permissions:
   contents: write
@@ -24,12 +26,29 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-hosny-amiri fonts-noto-core
 
-      - name: Test render inputs (manual run)
-        if: github.event_name == 'workflow_dispatch'
+      - name: Build render inputs (manual or scheduled run)
+        if: github.event_name != 'repository_dispatch'
         run: |
           AYAH="${{ inputs.ayah_number }}"
+          if [ -z "$AYAH" ]; then
+            REFS=(112:1 113:1 114:1 103:1 108:1 97:1 99:1 110:1 105:1 106:1 109:1 107:1 102:1 111:1 94:5 93:5 2:152 13:28 39:53 14:7 2:153 65:3 3:139 2:45 29:69 16:128 112:4)
+            IDX=$(( (${{ github.run_number }} - 1) % ${#REFS[@]} ))
+            AYAH="${REFS[$IDX]}"
+          fi
           curl -s "https://api.alquran.cloud/v1/ayah/${AYAH}/editions/quran-uthmani,ar.alafasy" > /tmp/ayah.json
-          python3 -c "import json; d=json.load(open('/tmp/ayah.json'))['data']; t=d[0]['text']; ref=d[0]['surah']['name']+' - \u0627\u0644\u0622\u064a\u0629 '+str(d[0]['numberInSurah']); json.dump({'text':t,'audio':d[1]['audio'],'ref':ref,'video_url':'https://videos.pexels.com/video-files/857195/857195-hd_1280_720_25fps.mp4','title':ref+' | \u0642\u0631\u0622\u0646 \u0643\u0631\u064a\u0645','description':t+'\n\n'+ref+'\n#\u0642\u0631\u0622\u0646 #quran'}, open('/tmp/payload.json','w'), ensure_ascii=False)"
+          python3 - <<'PYEOF'
+          import json
+          d = json.load(open('/tmp/ayah.json'))['data']
+          t = d[0]['text']
+          if d[0]['numberInSurah'] == 1 and d[0]['surah']['number'] != 1 and t.startswith('\u0628\u0650\u0633\u0652\u0645\u0650'):
+              t = t.split(' ', 4)[4]
+          ref = d[0]['surah']['name'] + ' - \u0627\u0644\u0622\u064a\u0629 ' + str(d[0]['numberInSurah'])
+          json.dump({'text': t, 'audio': d[1]['audio'], 'ref': ref,
+                     'video_url': 'https://videos.pexels.com/video-files/857195/857195-hd_1280_720_25fps.mp4',
+                     'title': ref + ' | \u0642\u0631\u0622\u0646 \u0643\u0631\u064a\u0645',
+                     'description': t + '\n\n' + ref + '\n#\u0642\u0631\u0622\u0646 #quran'},
+                    open('/tmp/payload.json', 'w'), ensure_ascii=False)
+          PYEOF
 
       - name: Dispatch render inputs (from n8n)
         if: github.event_name == 'repository_dispatch'
@@ -52,12 +71,17 @@ jobs:
           path: out.mp4
           if-no-files-found: ignore
 
+      - name: Write meta.txt
+        if: always() && hashFiles('out.mp4') != ''
+        run: |
+          python3 -c "import json; d=json.load(open('/tmp/payload.json')); open('meta.txt','w',encoding='utf-8').write(d['title']+'\n\n'+d['description'])"
+
       - name: Publish video as release
         if: always() && hashFiles('out.mp4') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v${{ github.run_id }}" out.mp4 --title "video ${{ github.run_id }}" --notes "rendered video"
+          gh release create "v${{ github.run_id }}" out.mp4 meta.txt --title "video ${{ github.run_id }}" --notes "rendered video"
 
       - name: Send draft to TikTok via n8n
         if: always() && hashFiles('out.mp4') != ''
