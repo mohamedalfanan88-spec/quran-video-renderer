@@ -284,6 +284,7 @@ def main():
     ap.add_argument("--clips", default=None,
                     help="comma separated background clip URLs (default: 3 random)")
     args = ap.parse_args()
+    args.workdir = os.path.abspath(args.workdir)
 
     name, total_ayat, ayat = fetch_surah(args.surah, args.start, args.end)
     problems = verify(args.surah, ayat, name, total_ayat)
