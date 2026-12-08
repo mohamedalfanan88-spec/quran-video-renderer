@@ -1,0 +1,79 @@
+name: Render Surah Video
+
+# Whole-surah shorts: one video a day at a fixed time, plus manual runs.
+on:
+  schedule:
+    - cron: "0 19 * * *"   # 21:00 Cairo (UTC+2)
+  workflow_dispatch:
+    inputs:
+      surah:
+        description: "Surah number (1-114). Leave empty to take the next one in the queue."
+        required: false
+        default: ""
+      start:
+        description: "First ayah (leave empty for the whole surah)"
+        required: false
+        default: ""
+      end:
+        description: "Last ayah (leave empty for the whole surah)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick the surah for today
+        id: pick
+        env:
+          INPUT_SURAH: ${{ inputs.surah }}
+        run: |
+          QUEUE=(112 113 114 108 103 111 110 109 107 106 105 104 102 101 100 99 98 97 96 95 94 93 92 91 90)
+          if [ -n "$INPUT_SURAH" ]; then
+            S="$INPUT_SURAH"
+          else
+            DOY=$(date -u +%j)
+            IDX=$(( 10#$DOY % ${#QUEUE[@]} ))
+            S="${QUEUE[$IDX]}"
+          fi
+          echo "surah=$S" >> "$GITHUB_OUTPUT"
+          echo "surah for this run: $S"
+
+      - name: Install ffmpeg and Arabic fonts
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-hosny-amiri fonts-noto-core
+
+      - name: Render (with the pre-publish text check)
+        env:
+          SURAH: ${{ steps.pick.outputs.surah }}
+          START: ${{ inputs.start }}
+          END: ${{ inputs.end }}
+        run: |
+          ARGS="$SURAH"
+          if [ -n "$START" ]; then ARGS="$ARGS --start $START"; fi
+          if [ -n "$END" ]; then ARGS="$ARGS --end $END"; fi
+          python3 render_surah.py $ARGS --workdir work
+
+      - name: Keep the video as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: surah-video
+          path: |
+            work/out.mp4
+            work/meta.txt
+          if-no-files-found: error
+
+      - name: Publish the file as a release (not to TikTok)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SURAH: ${{ steps.pick.outputs.surah }}
+        run: |
+          gh release create "surah-${SURAH}-${{ github.run_id }}" \
+            work/out.mp4 work/meta.txt \
+            --title "Surah ${SURAH}" --notes "rendered for review"
