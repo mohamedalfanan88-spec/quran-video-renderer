@@ -9,8 +9,7 @@ on:
         description: "Ayah number 1-6236 (test render)"
         required: false
         default: "262"
-  schedule:
-    - cron: "0 19 * * *"
+  # schedule removed: nothing runs automatically until the new format is approved
 
 permissions:
   contents: write
